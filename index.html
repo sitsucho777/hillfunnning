@@ -225,8 +225,7 @@
                     <p class="text-white text-xl font-black"><span id="health-val" class="text-green-400">30</span><span class="text-xs text-white/50">/30</span></p>
                 </div>
                 
-                <!-- 緑のゾーン(横幅約108px)と幅・角丸を合わせて一体感を出す -->
-                <button id="pedalBtn" class="btn-pedal shrink-0 whitespace-nowrap flex justify-center items-center" style="width: 108px; height: 48px; padding: 0; border-radius: 12px;">漕ぐ！</button>
+                <button id="pedalBtn" class="btn-pedal shrink-0 whitespace-nowrap flex justify-center items-center" style="width: 140px; height: 64px; padding: 0; border-radius: 12px; font-size: 1.5rem;">漕ぐ！</button>
 
                 <div class="status-box text-center flex-1 pointer-events-auto overflow-hidden">
                     <p class="text-white/70 text-[10px] font-bold tracking-wider truncate">距離</p>
@@ -307,7 +306,7 @@
         let pedalAngle = 0;        
         
         const MAX_HEALTH = 30;
-        const MAX_SPEED = 30;
+        const MAX_SPEED = 35;
         const SLOPE_ANGLE = -0.15; 
 
         // メトロノーム（タイミングゲージ）の状態
@@ -381,7 +380,11 @@
 
             if (isSuccess) {
                 speed = Math.min(speed + 1, MAX_SPEED);
-                showFeedback("GOOD! +1km/h", "#4ade80"); 
+                if (speed === MAX_SPEED) {
+                    showFeedback("最高速度！", "#4ade80");
+                } else {
+                    showFeedback("GOOD! +1km/h", "#4ade80"); 
+                }
                 createSweat();
                 if(audioInitialized) successSound.triggerAttackRelease("E6", "8n");
             } else {
