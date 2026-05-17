@@ -1,0 +1,920 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    
+    <!-- 検索結果やリンク共有時の説明文（OGP / Twitter Card） -->
+    <meta name="description" content="タイミングを合わせてペダルを漕げ！リズムに合わせて坂道を駆け抜ける自転車アクションゲーム。どこまで進めるか限界に挑戦しよう！">
+    <meta property="og:title" content="風になれ坂道！">
+    <meta property="og:description" content="タイミングを合わせてペダルを漕げ！リズムに合わせて坂道を駆け抜ける自転車アクションゲーム。どこまで進めるか限界に挑戦しよう！">
+    <meta property="og:type" content="website">
+    <meta name="twitter:card" content="summary">
+    <meta name="twitter:title" content="風になれ坂道！">
+    <meta name="twitter:description" content="タイミングを合わせてペダルを漕げ！リズムに合わせて坂道を駆け抜ける自転車アクションゲーム。どこまで進めるか限界に挑戦しよう！">
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <title>風になれ坂道！</title>
+    <style>
+        body, html { 
+            margin: 0; padding: 0; 
+            background-color: #1a1a1a; font-family: 'Inter', sans-serif; 
+            touch-action: manipulation; user-select: none;
+            -webkit-user-select: none;
+            display: flex; justify-content: center; align-items: flex-start;
+            min-height: 100vh;
+        }
+
+        #game-container {
+            width: 448px;
+            height: 720px;
+            position: relative;
+            background-color: #000;
+            overflow: hidden;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.6);
+            flex-shrink: 0;
+            margin: auto;
+        }
+
+        canvas { display: block; width: 100%; height: 100%; }
+        
+        #ui-layer { 
+            position: absolute; bottom: 15px; left: 0; width: 100%; 
+            display: flex; flex-direction: column; align-items: center;
+            pointer-events: none;
+        }
+
+        .status-box {
+            background: rgba(0, 0, 0, 0.6);
+            border: 1px solid rgba(255,255,255,0.2);
+            padding: 8px 12px;
+            border-radius: 10px;
+            backdrop-filter: blur(4px);
+        }
+
+        .btn-pedal {
+            pointer-events: auto;
+            background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+            color: white;
+            padding: 12px 28px; /* サイズ縮小 */
+            font-size: 1.2rem;  /* サイズ縮小 */
+            font-weight: 900;
+            border-radius: 50px;
+            cursor: pointer;
+            border: none;
+            box-shadow: 0 6px 20px rgba(0, 242, 254, 0.4);
+            transition: all 0.1s ease;
+            -webkit-tap-highlight-color: transparent;
+            text-shadow: 1px 1px 2px rgba(0,0,0,0.3);
+        }
+
+        .btn-pedal:active {
+            transform: scale(0.95) translateY(4px);
+            box-shadow: 0 2px 10px rgba(0, 242, 254, 0.4);
+        }
+
+        #timing-gauge-container {
+            width: 80%;
+            height: 24px;
+            background: rgba(0,0,0,0.7);
+            border-radius: 12px;
+            margin-bottom: 10px;
+            position: relative;
+            border: 2px solid rgba(255,255,255,0.4);
+            overflow: hidden;
+            pointer-events: auto;
+        }
+
+        #success-zone {
+            position: absolute;
+            height: 100%;
+            width: 30%; 
+            left: 35%;
+            background: rgba(74, 222, 128, 0.5); 
+            border-left: 2px solid rgba(74, 222, 128, 1);
+            border-right: 2px solid rgba(74, 222, 128, 1);
+        }
+
+        #timing-cursor {
+            position: absolute;
+            height: 120%;
+            top: -10%;
+            width: 6px;
+            background: #fff;
+            box-shadow: 0 0 8px #fff, 0 0 12px #4facfe;
+            border-radius: 3px;
+            left: 0%; 
+            transform: translateX(-50%);
+        }
+
+        /* エラー表示等のフィードバックアニメーション修正（上にスライドしない） */
+        #feedback-text {
+            position: absolute;
+            top: -70px; /* メトロノームの位置変更に合わせて調整 */
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 1.5rem;
+            font-weight: bold;
+            opacity: 0;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.8);
+            pointer-events: none;
+            white-space: nowrap;
+        }
+
+        .feedback-anim {
+            animation: popOut 0.6s ease-out forwards;
+        }
+
+        @keyframes popOut {
+            0% { opacity: 1; transform: translate(-50%, 0) scale(1.4); }
+            15% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+            80% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+            100% { opacity: 0; transform: translate(-50%, 0) scale(0.9); }
+        }
+
+        #game-over-screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85); backdrop-filter: blur(8px);
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            opacity: 0; pointer-events: none; transition: opacity 0.5s;
+            z-index: 50; text-align: center;
+        }
+
+        #game-over-screen.active { opacity: 1; pointer-events: auto; }
+
+        #title-screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            z-index: 60; text-align: center;
+            transition: opacity 0.5s;
+            padding-bottom: 60px; /* 全体を上に移動 */
+        }
+
+        #title-screen.hidden {
+            opacity: 0; pointer-events: none;
+        }
+        
+        .title-text {
+            font-size: 3.5rem;
+            font-weight: 900;
+            color: white;
+            text-shadow: 2px 4px 10px rgba(0,0,0,0.4);
+            margin-bottom: 10px;
+            letter-spacing: 2px;
+        }
+
+        #tutorial-msg {
+            position: absolute;
+            top: 40%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 2rem;
+            font-weight: 900;
+            color: #fde047;
+            text-shadow: 2px 2px 8px rgba(0,0,0,0.8);
+            text-align: center;
+            width: 100%;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.3s;
+            z-index: 40;
+            line-height: 1.2;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <canvas id="gameCanvas"></canvas>
+        
+        <div id="tutorial-msg">タイミングよく<br>ボタンを押せ！</div>
+
+        <div id="title-screen">
+            <h1 class="title-text">風になれ<br>坂道！</h1>
+            <p class="text-white/90 text-lg mb-8 font-bold tracking-widest drop-shadow-md">タイミングを合わせてペダルを漕げ！</p>
+            <button id="startBtn" class="btn-pedal" style="background: white; color: #4facfe; text-shadow: none;">ゲームスタート</button>
+        </div>
+
+        <!-- プレイ中の右上のEXITボタン -->
+        <div id="in-game-ui" class="absolute top-4 right-4 z-40 hidden pointer-events-auto">
+            <button id="exitBtn" class="bg-black/50 hover:bg-black/80 text-white text-xs font-bold py-2 px-4 rounded-full border border-white/30 backdrop-blur transition-all">EXIT</button>
+        </div>
+
+        <div id="ui-layer">
+            <div id="feedback-text">GOOD!</div>
+            
+            <div class="flex items-end justify-center mb-2 gap-2">
+                <p class="text-white/70 text-sm font-bold pb-1">現在速度</p>
+                <p class="text-white text-4xl font-black italic"><span id="speed-val">0</span><span class="text-lg not-italic text-white/50 ml-1">km/h</span></p>
+            </div>
+
+            <p class="text-white/80 text-xs mb-1 drop-shadow-md tracking-widest bg-black/40 px-3 py-1 rounded-full">緑のゾーンでタップ！</p>
+
+            <div style="position: relative; width: 100%; display: flex; justify-content: center; margin-bottom: 4px;">
+                <div id="timing-gauge-container" style="margin-bottom: 0;">
+                    <div id="success-zone"></div>
+                    <div id="timing-cursor"></div>
+                </div>
+            </div>
+            
+            <!-- スタミナ、漕ぐボタン、距離を1行に配置 -->
+            <div class="flex justify-between items-center w-full px-4 mb-2 gap-2">
+                <div class="status-box text-center flex-1 pointer-events-auto overflow-hidden">
+                    <p class="text-white/70 text-[10px] font-bold tracking-wider truncate">体力</p>
+                    <p class="text-white text-xl font-black"><span id="health-val" class="text-green-400">30</span><span class="text-xs text-white/50">/30</span></p>
+                </div>
+                
+                <!-- 緑のゾーン(横幅約108px)と幅・角丸を合わせて一体感を出す -->
+                <button id="pedalBtn" class="btn-pedal shrink-0 whitespace-nowrap flex justify-center items-center" style="width: 108px; height: 48px; padding: 0; border-radius: 12px;">漕ぐ！</button>
+
+                <div class="status-box text-center flex-1 pointer-events-auto overflow-hidden">
+                    <p class="text-white/70 text-[10px] font-bold tracking-wider truncate">距離</p>
+                    <p class="text-white text-xl font-black"><span id="dist-val">0</span><span class="text-xs text-white/50">m</span></p>
+                </div>
+            </div>
+        </div>
+
+        <div id="game-over-screen">
+            <!-- 最高記録と削除ボタン (画面上部に配置) -->
+            <div class="absolute top-12 flex items-center justify-center gap-3 bg-black/40 px-4 py-2 rounded-lg border border-white/10 w-4/5">
+                <p class="text-white text-md font-bold">最高記録: <span id="high-score-val" class="text-xl text-yellow-400">0</span> m</p>
+                <button id="deleteRecordBtn" class="text-[10px] bg-red-600/80 hover:bg-red-500 text-white px-2 py-1 rounded pointer-events-auto transition-colors ml-auto">記録を削除</button>
+            </div>
+
+            <h1 class="text-5xl text-red-500 font-black mb-2 tracking-widest drop-shadow-lg mt-12">GAME OVER</h1>
+            <p class="text-white/80 text-lg mb-6 font-bold tracking-widest">体力が尽きてしまった...</p>
+            <p class="text-white text-xl mb-16 font-bold">最終到達距離: <br><span id="final-score" class="text-5xl text-yellow-400 mt-2 inline-block">0</span> m</p>
+            
+            <!-- リトライとタイトルへ戻るボタン (位置を下げるために margin-top を追加) -->
+            <div class="flex gap-4 mt-8">
+                <button id="retryBtn" class="btn-pedal" style="background: white; color: black; box-shadow: none; padding: 12px 24px; font-size: 1.2rem;">リトライ</button>
+                <button id="backToTitleBtn" class="btn-pedal" style="background: #4facfe; color: white; box-shadow: none; padding: 12px 24px; font-size: 1.2rem;">タイトルへ</button>
+            </div>
+        </div>
+
+        <!-- 記録削除確認モーダル（カスタムUI） -->
+        <div id="delete-confirm-modal" class="absolute top-0 left-0 w-full h-full bg-black/80 flex justify-center items-center opacity-0 pointer-events-none transition-opacity z-[100]">
+            <div class="bg-gray-800 p-6 rounded-lg text-center border border-gray-600 shadow-2xl transform scale-95 transition-transform" id="delete-modal-content">
+                <p class="text-white text-lg font-bold mb-6">記録を削除しますか？</p>
+                <div class="flex justify-center gap-4">
+                    <button id="confirmDeleteBtn" class="bg-red-500 hover:bg-red-400 text-white font-bold py-2 px-6 rounded transition-colors pointer-events-auto">削除</button>
+                    <button id="cancelDeleteBtn" class="bg-gray-500 hover:bg-gray-400 text-white font-bold py-2 px-6 rounded transition-colors pointer-events-auto">キャンセル</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // UI要素
+        const cursorEl = document.getElementById('timing-cursor');
+        const speedValEl = document.getElementById('speed-val');
+        const healthValEl = document.getElementById('health-val');
+        const distValEl = document.getElementById('dist-val');
+        const feedbackEl = document.getElementById('feedback-text');
+        const gameOverScreen = document.getElementById('game-over-screen');
+        const finalScoreEl = document.getElementById('final-score');
+        const tutorialMsg = document.getElementById('tutorial-msg');
+        
+        const titleScreen = document.getElementById('title-screen');
+        const startBtn = document.getElementById('startBtn');
+        const uiLayer = document.getElementById('ui-layer');
+        const inGameUi = document.getElementById('in-game-ui');
+        const exitBtn = document.getElementById('exitBtn');
+        const backToTitleBtn = document.getElementById('backToTitleBtn');
+        const retryBtn = document.getElementById('retryBtn');
+
+        // ハイスコア関連のUI要素
+        const highScoreValEl = document.getElementById('high-score-val');
+        const deleteRecordBtn = document.getElementById('deleteRecordBtn');
+        const deleteConfirmModal = document.getElementById('delete-confirm-modal');
+        const deleteModalContent = document.getElementById('delete-modal-content');
+        const confirmDeleteBtn = document.getElementById('confirmDeleteBtn');
+        const cancelDeleteBtn = document.getElementById('cancelDeleteBtn');
+
+        const width = canvas.width = 448;
+        const height = canvas.height = 720;
+
+        // ゲーム状態
+        let gameState = 'title'; // 'playing', 'dying' (スロー&ホワイトアウト), 'gameover', 'title'
+        let position = 0;          
+        let distance = 0;          
+        let speed = 0;             
+        let health = 30;           
+        let pedalAngle = 0;        
+        
+        const MAX_HEALTH = 30;
+        const MAX_SPEED = 30;
+        const SLOPE_ANGLE = -0.15; 
+
+        // メトロノーム（タイミングゲージ）の状態
+        let cursorPos = 0;         
+        let prevCursorPos = 0;     // 中心通過判定用
+        let cursorDir = 1;         
+        let hasPressedThisStroke = false; 
+
+        // チュートリアル・初回ペナルティ免除用
+        let hasMadeFirstPedal = false;
+        let missCountBeforeFirstPedal = 0;
+
+        // 演出用
+        let particles = [];
+        let whiteoutAlpha = 0;
+        let timeScale = 1.0;
+
+        let centerBeep, successSound, failSound;
+        let audioInitialized = false;
+
+        function animatePedalButton() {
+            const btn = document.getElementById('pedalBtn');
+            btn.style.transform = 'scale(0.95) translateY(4px)';
+            btn.style.boxShadow = '0 2px 10px rgba(0, 242, 254, 0.4)';
+            setTimeout(() => {
+                btn.style.transform = '';
+                btn.style.boxShadow = '';
+            }, 100);
+        }
+
+        function initAudio() {
+            if (audioInitialized) return;
+            // 中心通過時の音（短くて目立たないチッという音）
+            centerBeep = new Tone.Synth({
+                oscillator: { type: "triangle" },
+                envelope: { attack: 0.005, decay: 0.1, sustain: 0, release: 0.01 }
+            }).toDestination();
+            centerBeep.volume.value = -15;
+
+            // 成功時の金属音（キラーン）
+            successSound = new Tone.Synth({
+                oscillator: { type: "sine" },
+                envelope: { attack: 0.01, decay: 0.4, sustain: 0, release: 0.1 }
+            }).toDestination();
+            successSound.volume.value = -5;
+
+            // 失敗時の鈍い音（ブッ）
+            failSound = new Tone.Synth({
+                oscillator: { type: "sawtooth" },
+                envelope: { attack: 0.01, decay: 0.2, sustain: 0, release: 0.1 }
+            }).toDestination();
+            failSound.volume.value = -10;
+
+            audioInitialized = true;
+        }
+
+        function pedal() {
+            if (gameState !== 'playing') return;
+            if (hasPressedThisStroke) return; 
+            
+            hasPressedThisStroke = true;
+            animatePedalButton();
+
+            // 初回入力を検知（以降、空振りで体力減）
+            if (!hasMadeFirstPedal) {
+                hasMadeFirstPedal = true;
+                tutorialMsg.style.opacity = '0';
+            }
+
+            const isSuccess = (cursorPos >= 0.35 && cursorPos <= 0.65);
+
+            if (isSuccess) {
+                speed = Math.min(speed + 1, MAX_SPEED);
+                showFeedback("GOOD! +1km/h", "#4ade80"); 
+                createSweat();
+                if(audioInitialized) successSound.triggerAttackRelease("E6", "8n");
+            } else {
+                speed = Math.max(speed - 1, 0);
+                health--;
+                showFeedback("押しミス！ -1 Stamina", "#ef4444"); 
+                createErrorParticles();
+                if(audioInitialized) failSound.triggerAttackRelease("C2", "16n");
+                checkGameOver();
+            }
+            
+            updateUI();
+        }
+
+        function showFeedback(text, color) {
+            feedbackEl.textContent = text;
+            feedbackEl.style.color = color;
+            feedbackEl.classList.remove('feedback-anim');
+            void feedbackEl.offsetWidth; // アニメーションのリセット用
+            feedbackEl.classList.add('feedback-anim');
+        }
+
+        function checkStrokeEnd() {
+            if (!hasPressedThisStroke) {
+                if (!hasMadeFirstPedal) {
+                    // 初回入力前は体力を減らさず、空振り回数をカウント
+                    missCountBeforeFirstPedal++;
+                    if (missCountBeforeFirstPedal >= 3) {
+                        tutorialMsg.style.opacity = '1';
+                    }
+                } else {
+                    // 入力開始後は見逃しでペナルティ
+                    health--;
+                    showFeedback("空振り！ -1 Stamina", "#f59e0b"); 
+                    if(audioInitialized) failSound.triggerAttackRelease("C2", "16n");
+                    checkGameOver();
+                    updateUI();
+                }
+            }
+            hasPressedThisStroke = false;
+        }
+
+        function checkGameOver() {
+            if (health <= 0 && gameState === 'playing') {
+                health = 0;
+                gameState = 'dying'; // スロー&ホワイトアウト状態へ
+            }
+        }
+
+        function updateUI() {
+            speedValEl.textContent = speed;
+            healthValEl.textContent = health;
+            distValEl.textContent = Math.floor(distance);
+            
+            if (health > 15) healthValEl.className = "text-green-400";
+            else if (health > 5) healthValEl.className = "text-yellow-400";
+            else healthValEl.className = "text-red-500 animate-pulse";
+        }
+
+        // 入力イベント
+        document.getElementById('pedalBtn').addEventListener('mousedown', pedal);
+        document.getElementById('pedalBtn').addEventListener('touchstart', (e) => { e.preventDefault(); pedal(); });
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Space') {
+                e.preventDefault();
+                pedal();
+            }
+        });
+
+        // ボタンイベント
+        retryBtn.addEventListener('click', (e) => {
+            if (e) e.preventDefault();
+            resetGame();
+        });
+        
+        startBtn.addEventListener('click', async (e) => {
+            if (e) e.preventDefault();
+            if (gameState === 'playing') return;
+            
+            await Tone.start();
+            initAudio();
+            titleScreen.classList.add('hidden');
+            uiLayer.style.display = 'flex';
+            inGameUi.classList.remove('hidden');
+            resetGame();
+        });
+
+        // タイトルへ戻る処理
+        function returnToTitle(e) {
+            if (e) e.preventDefault();
+            
+            gameState = 'title';
+            titleScreen.classList.remove('hidden');
+            uiLayer.style.display = 'none';
+            inGameUi.classList.add('hidden');
+            gameOverScreen.classList.remove('active');
+            
+            // タッチ操作時のゴーストクリックで意図せずスタートしてしまうのを防ぐ
+            startBtn.style.pointerEvents = 'none';
+            setTimeout(() => {
+                startBtn.style.pointerEvents = 'auto';
+            }, 500);
+        }
+        backToTitleBtn.addEventListener('click', returnToTitle);
+        exitBtn.addEventListener('click', returnToTitle);
+
+        // ハイスコア削除モーダルのイベント
+        deleteRecordBtn.addEventListener('click', () => {
+            deleteConfirmModal.classList.remove('opacity-0', 'pointer-events-none');
+            deleteModalContent.classList.remove('scale-95');
+            deleteModalContent.classList.add('scale-100');
+        });
+
+        cancelDeleteBtn.addEventListener('click', () => {
+            deleteConfirmModal.classList.add('opacity-0', 'pointer-events-none');
+            deleteModalContent.classList.remove('scale-100');
+            deleteModalContent.classList.add('scale-95');
+        });
+
+        confirmDeleteBtn.addEventListener('click', () => {
+            localStorage.removeItem('bicycle_highscore');
+            highScoreValEl.textContent = '0';
+            // モーダルを閉じる
+            deleteConfirmModal.classList.add('opacity-0', 'pointer-events-none');
+            deleteModalContent.classList.remove('scale-100');
+            deleteModalContent.classList.add('scale-95');
+        });
+
+        function resetGame() {
+            gameState = 'playing';
+            speed = 0;
+            health = MAX_HEALTH;
+            position = 0;
+            distance = 0;
+            cursorPos = 0;
+            prevCursorPos = 0;
+            cursorDir = 1;
+            hasPressedThisStroke = false;
+            hasMadeFirstPedal = false;
+            missCountBeforeFirstPedal = 0;
+            particles = [];
+            whiteoutAlpha = 0;
+            timeScale = 1.0;
+            tutorialMsg.style.opacity = '0';
+            gameOverScreen.classList.remove('active');
+            inGameUi.classList.remove('hidden'); // ゲーム開始時にEXITボタン表示
+            updateUI();
+        }
+
+        // --- 以下描画ロジック ---
+
+        function createSweat() {
+            for(let i=0; i<4; i++) {
+                particles.push({
+                    x: width / 2 - 20,
+                    y: height / 2 - 40 + Math.random() * 20,
+                    vx: -Math.random() * 2 - 1,
+                    vy: -Math.random() * 3,
+                    life: 1.0,
+                    type: 'sweat'
+                });
+            }
+        }
+
+        function createErrorParticles() {
+            for(let i=0; i<5; i++) {
+                particles.push({
+                    x: width / 2,
+                    y: height / 2,
+                    vx: (Math.random() - 0.5) * 5,
+                    vy: (Math.random() - 0.5) * 5,
+                    life: 1.0,
+                    type: 'error'
+                });
+            }
+        }
+
+        function createWind() {
+            if (speed > 10 && Math.random() < (speed / 100)) {
+                particles.push({
+                    x: width + 50,
+                    y: Math.random() * height,
+                    vx: -speed - Math.random() * 5,
+                    vy: 0,
+                    life: 1.0,
+                    type: 'wind',
+                    length: Math.random() * 80 + 40
+                });
+            }
+        }
+
+        function updateParticles(scaledDelta) {
+            let timeFactor = scaledDelta / 16.6;
+            
+            for (let i = particles.length - 1; i >= 0; i--) {
+                let p = particles[i];
+                p.x += p.vx * timeFactor;
+                p.y += p.vy * timeFactor;
+                
+                if (p.type === 'sweat') {
+                    p.vy += 0.1 * timeFactor; 
+                    p.life -= 0.02 * timeFactor;
+                } else if (p.type === 'wind') {
+                    p.life -= 0.01 * timeFactor;
+                } else if (p.type === 'error') {
+                    p.life -= 0.05 * timeFactor;
+                }
+                
+                if (p.life <= 0 || p.x < -200) {
+                    particles.splice(i, 1);
+                }
+            }
+        }
+
+        function drawParticles() {
+            particles.forEach(p => {
+                ctx.globalAlpha = p.life;
+                if (p.type === 'sweat') {
+                    ctx.fillStyle = '#aaddff';
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, 2.5, 0, Math.PI * 2);
+                    ctx.fill();
+                } else if (p.type === 'wind') {
+                    ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+                    ctx.lineWidth = 1.5;
+                    ctx.beginPath();
+                    ctx.moveTo(p.x, p.y);
+                    ctx.lineTo(p.x + p.length, p.y);
+                    ctx.stroke();
+                } else if (p.type === 'error') {
+                    ctx.fillStyle = '#ef4444';
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            });
+            ctx.globalAlpha = 1.0;
+        }
+
+        function drawBackground() {
+            let grad = ctx.createLinearGradient(0, 0, 0, height);
+            grad.addColorStop(0, "#4facfe");
+            grad.addColorStop(1, "#00f2fe");
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, width, height);
+
+            ctx.fillStyle = "rgba(255, 255, 220, 0.9)";
+            ctx.beginPath();
+            ctx.arc(width * 0.25, height * 0.15, 40, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "rgba(255, 255, 220, 0.3)";
+            ctx.beginPath();
+            ctx.arc(width * 0.25, height * 0.15, 70, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = "#2e8b57"; 
+            ctx.beginPath();
+            ctx.moveTo(0, height);
+            for (let x = 0; x <= width + 20; x += 20) {
+                let globalX = x + position * 0.04; // スクロール速度アップ
+                let y = height * 0.45 + Math.sin(globalX * 0.002) * 60 + Math.sin(globalX * 0.005) * 30;
+                ctx.lineTo(x, y);
+            }
+            ctx.lineTo(width, height);
+            ctx.fill();
+
+            ctx.fillStyle = "#228b22"; 
+            ctx.beginPath();
+            ctx.moveTo(0, height);
+            for (let x = 0; x <= width + 20; x += 20) {
+                let globalX = x + position * 0.08; // スクロール速度アップ
+                let y = height * 0.55 + Math.cos(globalX * 0.003) * 50 + Math.sin(globalX * 0.008) * 25;
+                ctx.lineTo(x, y);
+            }
+            ctx.lineTo(width, height);
+            ctx.fill();
+        }
+
+        function drawMidground() {
+            ctx.fillStyle = "#2c3e50";
+            ctx.strokeStyle = "#2c3e50";
+            ctx.lineWidth = 2;
+
+            const poleSpacing = 300;
+            const offset = (position * 0.4) % poleSpacing;
+
+            for (let x = -offset; x < width + poleSpacing; x += poleSpacing) {
+                ctx.fillRect(x, height * 0.4, 6, height * 0.6);
+                ctx.fillRect(x - 12, height * 0.45, 30, 4);
+                
+                ctx.beginPath();
+                ctx.moveTo(x + 3, height * 0.45);
+                ctx.quadraticCurveTo(
+                    x + poleSpacing / 2, 
+                    height * 0.45 + 40, 
+                    x + poleSpacing + 3, 
+                    height * 0.45
+                );
+                ctx.stroke();
+            }
+        }
+
+        function drawGround() {
+            ctx.save();
+            ctx.translate(width / 2, height / 2 + 100);
+            ctx.rotate(SLOPE_ANGLE);
+
+            ctx.fillStyle = "#4a4a4a";
+            ctx.fillRect(-width, 50, width * 2, height);
+            
+            ctx.fillStyle = "#8fbc8f"; 
+            ctx.fillRect(-width, 40, width * 2, 10);
+            
+            ctx.fillStyle = "rgba(255,255,255,0.6)";
+            const markSpacing = 80;
+            const markOffset = position % markSpacing;
+            for (let x = -width; x < width; x += markSpacing) {
+                ctx.fillRect(x - markOffset, 65, 30, 4);
+            }
+            
+            ctx.restore();
+        }
+
+        function drawBicycleAndRider() {
+            ctx.save();
+            
+            if (speed > 20 && gameState === 'playing') {
+                const shake = (speed - 20) * 0.1;
+                ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+            }
+
+            ctx.translate(width / 2, height / 2 + 100);
+            ctx.rotate(SLOPE_ANGLE);
+
+            const bikeScale = 1.3;
+            ctx.scale(bikeScale, bikeScale);
+
+            ctx.strokeStyle = "#111";
+            ctx.fillStyle = "#111";
+            ctx.lineCap = "round";
+            ctx.lineJoin = "round";
+
+            const wheelRadius = 30;
+            const rearWheelX = -45;
+            const frontWheelX = 45;
+            const crankX = 0;
+            const crankY = -15;
+            
+            const saddleX = -25;
+            const saddleY = -35; 
+            const handleX = 35;
+            const handleY = -40;
+
+            const pedalRadius = 15;
+            const pedal1X = crankX + Math.cos(pedalAngle) * pedalRadius;
+            const pedal1Y = crankY + Math.sin(pedalAngle) * pedalRadius;
+            const pedal2X = crankX + Math.cos(pedalAngle + Math.PI) * pedalRadius;
+            const pedal2Y = crankY + Math.sin(pedalAngle + Math.PI) * pedalRadius;
+
+            const bodyBounce = Math.sin(pedalAngle) * 8; 
+            
+            const headX = 15;
+            const headY = -110 + bodyBounce;
+            const shoulderX = 10;
+            const shoulderY = -90 + bodyBounce;
+            const hipX = -5; 
+            const hipY = -65 + bodyBounce;
+
+            function getKnee(hx, hy, px, py) {
+                let dx = px - hx; let dy = py - hy;
+                let d = Math.sqrt(dx * dx + dy * dy);
+                let maxL = 70; if (d > maxL) d = maxL;
+                let L = 35; 
+                let mx = (hx + px) / 2; let my = (hy + py) / 2;
+                let h2 = L * L - (d / 2) * (d / 2);
+                let h = h2 > 0 ? Math.sqrt(h2) : 0;
+                let nx = dy / d; let ny = -dx / d;
+                return { x: mx + nx * h, y: my + ny * h };
+            }
+
+            function drawWheel(wx, wy) {
+                ctx.lineWidth = 4;
+                ctx.beginPath(); ctx.arc(wx, wy, wheelRadius, 0, Math.PI * 2); ctx.stroke();
+                ctx.lineWidth = 1;
+                for(let i=0; i<6; i++) {
+                    let angle = (i * Math.PI / 3) + (position * 0.05);
+                    ctx.beginPath(); ctx.moveTo(wx, wy);
+                    ctx.lineTo(wx + Math.cos(angle)*wheelRadius, wy + Math.sin(angle)*wheelRadius);
+                    ctx.stroke();
+                }
+            }
+
+            // 奥の足
+            ctx.strokeStyle = "#333";
+            ctx.lineWidth = 8;
+            ctx.beginPath(); ctx.moveTo(hipX, hipY);
+            let knee2 = getKnee(hipX, hipY, pedal2X, pedal2Y);
+            ctx.lineTo(knee2.x, knee2.y); ctx.lineTo(pedal2X, pedal2Y); ctx.stroke();
+            
+            // 奥のクランク
+            ctx.fillStyle = "#333"; ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.moveTo(crankX, crankY); ctx.lineTo(pedal2X, pedal2Y); ctx.stroke();
+            ctx.fillRect(pedal2X - 8, pedal2Y - 3, 16, 6);
+            
+            ctx.strokeStyle = "#000";
+            ctx.fillStyle = "#000";
+
+            // フレーム
+            ctx.lineWidth = 5;
+            ctx.beginPath();
+            ctx.moveTo(rearWheelX, 0); ctx.lineTo(saddleX, saddleY); 
+            ctx.moveTo(crankX, crankY); ctx.lineTo(saddleX, saddleY); 
+            ctx.moveTo(crankX, crankY); ctx.lineTo(handleX - 10, handleY); 
+            ctx.moveTo(saddleX, saddleY); ctx.lineTo(handleX - 10, handleY); 
+            ctx.moveTo(frontWheelX, 0); ctx.lineTo(handleX, handleY); 
+            ctx.stroke();
+
+            drawWheel(rearWheelX, 0);
+            drawWheel(frontWheelX, 0);
+
+            // 手前のクランク
+            ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.moveTo(crankX, crankY); ctx.lineTo(pedal1X, pedal1Y); ctx.stroke();
+            ctx.fillRect(pedal1X - 8, pedal1Y - 3, 16, 6);
+
+            // 手前の足
+            ctx.lineWidth = 10;
+            ctx.beginPath(); ctx.moveTo(hipX, hipY);
+            let knee1 = getKnee(hipX, hipY, pedal1X, pedal1Y);
+            ctx.lineTo(knee1.x, knee1.y); ctx.lineTo(pedal1X, pedal1Y); ctx.stroke();
+
+            // 胴体・腕・頭
+            ctx.lineWidth = 14;
+            ctx.beginPath(); ctx.moveTo(hipX, hipY); ctx.lineTo(shoulderX, shoulderY); ctx.stroke();
+            ctx.lineWidth = 7;
+            ctx.beginPath(); ctx.moveTo(shoulderX, shoulderY); ctx.lineTo(handleX, handleY); ctx.stroke();
+            ctx.beginPath(); ctx.arc(headX, headY, 13, 0, Math.PI * 2); ctx.fill();
+
+            ctx.restore();
+        }
+
+        let lastTime = 0;
+
+        function loop(timestamp) {
+            let deltaTime = timestamp - lastTime;
+            if (deltaTime > 50) deltaTime = 16; 
+            lastTime = timestamp;
+
+            let scaledDelta = deltaTime * timeScale;
+
+            if (gameState === 'dying') {
+                // スローモーションとホワイトアウトの進行 (1.5倍時間をかけるように調整)
+                timeScale = Math.max(timeScale * 0.966, 0.05);
+                whiteoutAlpha += 0.0066; 
+                
+                if (whiteoutAlpha >= 1.0) {
+                    whiteoutAlpha = 1.0;
+                    gameState = 'gameover';
+                    
+                    let finalDist = Math.floor(distance);
+                    finalScoreEl.textContent = finalDist;
+
+                    // ハイスコアの保存と読み込み
+                    let savedHighScore = parseInt(localStorage.getItem('bicycle_highscore')) || 0;
+                    if (finalDist > savedHighScore) {
+                        savedHighScore = finalDist;
+                        localStorage.setItem('bicycle_highscore', savedHighScore.toString());
+                    }
+                    highScoreValEl.textContent = savedHighScore;
+
+                    inGameUi.classList.add('hidden'); // EXITボタンを隠す
+                    gameOverScreen.classList.add('active');
+                }
+            }
+
+            if (gameState === 'playing' || gameState === 'dying') {
+                let baseGaugeSpeed = 0.015; 
+                let speedMultiplier = speed * 0.0015;
+                let gaugeSpeed = (baseGaugeSpeed + speedMultiplier) * (scaledDelta / 16.6); 
+                
+                prevCursorPos = cursorPos;
+                cursorPos += gaugeSpeed * cursorDir;
+                
+                if (audioInitialized && gameState === 'playing') {
+                    if ((prevCursorPos <= 0.5 && cursorPos > 0.5) || (prevCursorPos >= 0.5 && cursorPos < 0.5)) {
+                        centerBeep.triggerAttackRelease("C6", "32n");
+                    }
+                }
+
+                if (cursorPos > 1) {
+                    cursorPos = 1; cursorDir = -1;
+                    if (gameState === 'playing') checkStrokeEnd();
+                } else if (cursorPos < 0) {
+                    cursorPos = 0; cursorDir = 1;
+                    if (gameState === 'playing') checkStrokeEnd();
+                }
+
+                cursorEl.style.left = (cursorPos * 100) + '%';
+
+                const moveAmount = speed * 0.2 * (scaledDelta / 16.6);
+                position += moveAmount;
+                distance += moveAmount * 0.1; 
+                
+                if (speed > 0) {
+                    pedalAngle += (speed * 0.025) * (scaledDelta / 16.6);
+                    distValEl.textContent = Math.floor(distance);
+                }
+
+                createWind();
+            }
+
+            updateParticles(scaledDelta);
+
+            ctx.clearRect(0, 0, width, height);
+            
+            drawBackground();
+            drawMidground();
+            drawGround();
+            drawBicycleAndRider();
+            drawParticles();
+
+            if (whiteoutAlpha > 0) {
+                ctx.fillStyle = `rgba(255, 255, 255, ${whiteoutAlpha})`;
+                ctx.fillRect(0, 0, width, height);
+            }
+
+            requestAnimationFrame(loop);
+        }
+
+        uiLayer.style.display = 'none';
+        updateUI();
+        requestAnimationFrame((t) => { lastTime = t; loop(t); });
+
+    </script>
+</body>
+</html>
